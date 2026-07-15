@@ -6,6 +6,7 @@ from .base import (
     SynthesizedSpeech,
     TTSProvider,
     TTSProviderStatus,
+    TTSSynthesisRequestContext,
     VoiceOption,
 )
 from .synthesis import build_tts_synthesis_options
@@ -64,6 +65,7 @@ class TTSService:
         rate: str | None = None,
         volume: str | None = None,
         pitch: str | None = None,
+        request_context: TTSSynthesisRequestContext | None = None,
     ) -> SynthesizedSpeech:
         provider = self._provider_for(provider_name)
         normalized_text = normalize_text_for_tts(text)
@@ -75,9 +77,10 @@ class TTSService:
             volume=volume,
             pitch=pitch,
         )
-        return await provider.synthesize(
+        return await provider.synthesize_with_context(
             text=normalized_text,
             options=options,
+            request_context=request_context,
         )
 
     async def close(self) -> None:

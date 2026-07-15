@@ -29,6 +29,7 @@ from ..schemas import (
 from ..services.web_console import Live2DUploadFile
 from ..state import get_app_runtime
 from ...runtime.settings import RuntimeSettingsManager
+from ...tts import TTSSynthesisRequestContext
 
 
 router = APIRouter(tags=["web"])
@@ -320,6 +321,10 @@ async def synthesize_tts(
             rate=request.rate,
             volume=request.volume,
             pitch=request.pitch,
+            request_context=TTSSynthesisRequestContext(
+                turn_id=request.turn_id,
+                segment_sequence=request.segment_sequence,
+            ),
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -332,6 +337,8 @@ async def synthesize_tts(
         headers={
             "X-TTS-Provider": speech.provider,
             "X-TTS-Voice": speech.voice,
+            "X-EchoBot-Turn-ID": request.turn_id,
+            "X-EchoBot-Segment-Sequence": str(request.segment_sequence),
         },
     )
 

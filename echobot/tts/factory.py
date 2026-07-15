@@ -2,10 +2,16 @@ from __future__ import annotations
 
 import os
 import json
+import re
 from pathlib import Path
 from typing import Any
 
 from .providers.edge import EdgeTTSProvider
+from .providers.gpt_sovits import (
+    GPTSoVITSConfig,
+    GPTSoVITSProfile,
+    GPTSoVITSTTSProvider,
+)
 from .providers.kokoro import DEFAULT_KOKORO_URL, KokoroTTSProvider
 from .providers.openai_compatible import (
     DEFAULT_OPENAI_COMPATIBLE_TTS_RESPONSE_FORMAT,
@@ -16,16 +22,70 @@ from .service import TTSService
 
 DEFAULT_TTS_PROVIDER = "edge"
 DEFAULT_EDGE_VOICE = "zh-CN-XiaoxiaoNeural"
+_GPT_SOVITS_PROFILE_ID_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 
 
 def build_default_tts_service(workspace: Path) -> TTSService:
+    providers = {
+        "edge": EdgeTTSProvider(default_voice=DEFAULT_EDGE_VOICE),
+        "kokoro": build_default_kokoro_tts_provider(workspace),
+        "openai-compatible": build_default_openai_compatible_tts_provider(),
+    }
+    gpt_sovits_provider = build_default_gpt_sovits_tts_provider(workspace)
+    if gpt_sovits_provider is not None:
+        providers[gpt_sovits_provider.name] = gpt_sovits_provider
     return TTSService(
-        {
-            "edge": EdgeTTSProvider(default_voice=DEFAULT_EDGE_VOICE),
-            "kokoro": build_default_kokoro_tts_provider(workspace),
-            "openai-compatible": build_default_openai_compatible_tts_provider(),
-        },
+        providers,
         default_provider=_env_text("ECHOBOT_TTS_PROVIDER", DEFAULT_TTS_PROVIDER),
+    )
+
+
+def build_default_gpt_sovits_tts_provider(workspace: Path) -> GPTSoVITSTTSProvider | None:
+    raw_profiles = _env_json_object("ECHOBOT_TTS_GPT_SOVITS_PROFILES")
+    if not raw_profiles:
+        return None
+    profiles: dict[str, GPTSoVITSProfile] = {}
+    for profile_id, value in raw_profiles.items():
+        if not isinstance(value, dict):
+            raise ValueError("Each GPT-SoVITS profile must be an object")
+        normalized_id = str(profile_id).strip()
+        if not _GPT_SOVITS_PROFILE_ID_PATTERN.fullmatch(normalized_id):
+            raise ValueError("GPT-SoVITS profile ID is invalid")
+        reference_path = _resolve_optional_path(
+            workspace,
+            str(value.get("reference_audio", "")),
+        )
+        if reference_path is None:
+            raise ValueError("GPT-SoVITS profile reference audio is required")
+        profiles[normalized_id] = GPTSoVITSProfile(
+            profile_id=normalized_id,
+            display_name=str(value.get("display_name", normalized_id)).strip() or normalized_id,
+            endpoint=str(value.get("endpoint", "http://127.0.0.1:9880/tts")),
+            reference_audio_path=str(reference_path),
+            reference_text=str(value.get("reference_text", "")),
+            text_language=str(value.get("text_language", "zh")),
+            prompt_language=str(value.get("prompt_language", "zh")),
+            text_split_method=str(value.get("text_split_method", "cut5")),
+            batch_size=max(1, int(value.get("batch_size", 1))),
+            media_type=str(value.get("media_type", "wav")),
+        )
+    default_profile_id = _env_text(
+        "ECHOBOT_TTS_GPT_SOVITS_DEFAULT_PROFILE",
+        next(iter(profiles)),
+    )
+    return GPTSoVITSTTSProvider(
+        GPTSoVITSConfig(
+            profiles=profiles,
+            default_profile_id=default_profile_id,
+            timeout_seconds=max(
+                1.0,
+                _env_float("ECHOBOT_TTS_GPT_SOVITS_TIMEOUT", 60.0),
+            ),
+            max_response_bytes=max(
+                1024,
+                _env_int("ECHOBOT_TTS_GPT_SOVITS_MAX_RESPONSE_BYTES", 32 * 1024 * 1024),
+            ),
+        )
     )
 
 

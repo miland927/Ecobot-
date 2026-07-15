@@ -1,8 +1,9 @@
 from __future__ import annotations
 
 from typing import Any, Literal
+from uuid import UUID
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from ..models import LLMMessage, normalize_message_content
 from ..orchestration import (
@@ -236,12 +237,26 @@ class UpdateRoleRequest(BaseModel):
 
 
 class TTSRequest(BaseModel):
+    turn_id: str
+    segment_sequence: int = Field(ge=0, le=9999)
     text: str
     provider: str | None = None
     voice: str | None = None
     rate: str | None = None
     volume: str | None = None
     pitch: str | None = None
+
+    @field_validator("turn_id")
+    @classmethod
+    def validate_turn_id(cls, value: str) -> str:
+        normalized = value.strip()
+        try:
+            parsed = UUID(normalized)
+        except ValueError:
+            raise ValueError("turn_id must be a UUID") from None
+        if parsed.version != 4:
+            raise ValueError("turn_id must be a UUID v4")
+        return str(parsed)
 
 
 class TTSVoiceModel(BaseModel):

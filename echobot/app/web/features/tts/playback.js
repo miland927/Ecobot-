@@ -5,6 +5,7 @@ import {
     audioState,
     live2dState,
 } from "../../core/store.js";
+import { createSpeechCorrelation, responseMatchesCorrelation } from "./correlation.js";
 import { drainSpeechSessionSegments, prepareTextForTts } from "./text.js";
 
 export function createTtsPlaybackController(deps) {
@@ -39,8 +40,10 @@ export function createTtsPlaybackController(deps) {
     }
 
     function createSpeechSession() {
+        const correlation = createSpeechCorrelation();
         const speechSession = {
-            turnId: ++audioState.speechTurnCounter,
+            turnId: correlation.turnId,
+            nextSegmentSequence: correlation.nextSegment,
             rawText: "",
             pendingText: "",
             nextSentenceTarget: TTS_STREAM_FIRST_SEGMENT_SENTENCES,
@@ -154,10 +157,14 @@ export function createTtsPlaybackController(deps) {
             return;
         }
 
+        const segmentSequence = speechSession.nextSegmentSequence();
         speechSession.queue.push({
+            turnId: speechSession.turnId,
+            segmentSequence: segmentSequence,
             audioBufferPromise: synthesizeSpeechAudioBuffer(
                 preparedText,
                 speechSession.turnId,
+                segmentSequence,
             ),
         });
         DOM.stopAudioButton.disabled = false;
@@ -286,7 +293,7 @@ export function createTtsPlaybackController(deps) {
         }
     }
 
-    async function synthesizeSpeechAudioBuffer(text, turnId) {
+    async function synthesizeSpeechAudioBuffer(text, turnId, segmentSequence) {
         if (!isSpeechTurnActive(turnId)) {
             return null;
         }
@@ -305,6 +312,8 @@ export function createTtsPlaybackController(deps) {
                 "Content-Type": "application/json",
             },
             body: JSON.stringify({
+                turn_id: turnId,
+                segment_sequence: segmentSequence,
                 text: text,
                 provider: audioState.selectedTtsProvider || appState.config.tts.default_provider,
                 voice: audioState.selectedVoice
@@ -315,6 +324,9 @@ export function createTtsPlaybackController(deps) {
 
         if (!response.ok) {
             throw await responseToError(response);
+        }
+        if (!responseMatchesCorrelation(response, turnId, segmentSequence)) {
+            throw new Error("TTS response correlation mismatch");
         }
         if (!isSpeechTurnActive(turnId)) {
             return null;

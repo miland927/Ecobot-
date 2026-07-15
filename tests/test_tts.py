@@ -13,6 +13,7 @@ from echobot.tts import (
     TTSProvider,
     TTSProviderStatus,
     TTSSynthesisOptions,
+    TTSSynthesisRequestContext,
     TTSService,
     build_default_kokoro_tts_provider,
     build_default_openai_compatible_tts_provider,
@@ -95,6 +96,7 @@ class _CapturingTTSProvider(TTSProvider):
     ) -> None:
         self.captured_text = ""
         self.captured_options: TTSSynthesisOptions | None = None
+        self.captured_context: TTSSynthesisRequestContext | None = None
         self._status = status or TTSProviderStatus(
             name=self.name,
             label=self.label,
@@ -123,6 +125,16 @@ class _CapturingTTSProvider(TTSProvider):
             provider=self.name,
             voice=(options.voice if options else self.default_voice) or self.default_voice,
         )
+
+    async def synthesize_with_context(
+        self,
+        *,
+        text: str,
+        options: TTSSynthesisOptions | None = None,
+        request_context: TTSSynthesisRequestContext | None = None,
+    ) -> object:
+        self.captured_context = request_context
+        return await self.synthesize(text=text, options=options)
 
 
 class TTSFactoryTests(unittest.TestCase):
@@ -234,6 +246,18 @@ class TTSServiceTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(0.5, provider.captured_options.speed)
         self.assertEqual("loud", provider.captured_options.volume)
         self.assertEqual("+5Hz", provider.captured_options.pitch)
+
+    async def test_service_passes_request_correlation_to_provider(self) -> None:
+        provider = _CapturingTTSProvider()
+        service = TTSService({"capturing": provider}, default_provider="capturing")
+        context = TTSSynthesisRequestContext(
+            turn_id="123e4567-e89b-42d3-a456-426614174000",
+            segment_sequence=3,
+        )
+
+        await service.synthesize(text="Hello", request_context=context)
+
+        self.assertEqual(context, provider.captured_context)
 
     async def test_service_does_not_block_provider_synthesis_on_status(self) -> None:
         provider = _CapturingTTSProvider(

@@ -32,6 +32,12 @@ class TTSProviderStatus:
 
 
 @dataclass(slots=True, frozen=True)
+class TTSSynthesisRequestContext:
+    turn_id: str
+    segment_sequence: int
+
+
+@dataclass(slots=True, frozen=True)
 class TTSSynthesisOptions:
     voice: str | None = None
     speed: float | None = None
@@ -69,3 +75,13 @@ class TTSProvider(ABC):
         options: TTSSynthesisOptions | None = None,
     ) -> SynthesizedSpeech:
         raise NotImplementedError
+
+    async def synthesize_with_context(
+        self,
+        *,
+        text: str,
+        options: TTSSynthesisOptions | None = None,
+        request_context: TTSSynthesisRequestContext | None = None,
+    ) -> SynthesizedSpeech:
+        del request_context
+        return await self.synthesize(text=text, options=options)

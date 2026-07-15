@@ -3818,6 +3818,8 @@ class AppApiTests(unittest.TestCase):
                 speech = client.post(
                     "/api/web/tts",
                     json={
+                        "turn_id": "123e4567-e89b-42d3-a456-426614174000",
+                        "segment_sequence": 0,
                         "text": "你好",
                         "provider": "edge",
                         "voice": "zh-CN-XiaoxiaoNeural",
@@ -3826,6 +3828,8 @@ class AppApiTests(unittest.TestCase):
                 kokoro_speech = client.post(
                     "/api/web/tts",
                     json={
+                        "turn_id": "123e4567-e89b-42d3-a456-426614174000",
+                        "segment_sequence": 1,
                         "text": "你好",
                         "provider": "kokoro",
                         "voice": "zf_001",
@@ -3846,9 +3850,41 @@ class AppApiTests(unittest.TestCase):
             self.assertIn(b"fake-audio:zh-CN-XiaoxiaoNeural:\xe4\xbd\xa0\xe5\xa5\xbd", speech.content)
             self.assertEqual(200, kokoro_speech.status_code)
             self.assertEqual("audio/wav", kokoro_speech.headers["content-type"])
+            self.assertEqual(
+                "123e4567-e89b-42d3-a456-426614174000",
+                kokoro_speech.headers["x-echobot-turn-id"],
+            )
+            self.assertEqual("1", kokoro_speech.headers["x-echobot-segment-sequence"])
             self.assertEqual("kokoro", kokoro_speech.headers["x-tts-provider"])
             self.assertEqual("zf_001", kokoro_speech.headers["x-tts-voice"])
             self.assertIn(b"fake-kokoro:zf_001:\xe4\xbd\xa0\xe5\xa5\xbd", kokoro_speech.content)
+
+    def test_web_tts_endpoint_rejects_invalid_turn_correlation(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            workspace = Path(temp_dir)
+            app = create_app(
+                runtime_options=RuntimeOptions(
+                    workspace=workspace,
+                    no_tools=True,
+                    no_skills=True,
+                    no_memory=True,
+                    no_heartbeat=True,
+                ),
+                channel_config_path=workspace / ".echobot" / "channels.json",
+                context_builder=build_test_context,
+                tts_service_builder=build_test_tts_service,
+                asr_service_builder=build_test_asr_service,
+            )
+            with TestClient(app) as client:
+                response = client.post(
+                    "/api/web/tts",
+                    json={
+                        "turn_id": "not-a-turn",
+                        "segment_sequence": -1,
+                        "text": "hello",
+                    },
+                )
+            self.assertEqual(422, response.status_code)
 
     def test_web_tts_endpoint_ignores_emojis(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
@@ -3871,6 +3907,8 @@ class AppApiTests(unittest.TestCase):
                 speech = client.post(
                     "/api/web/tts",
                     json={
+                        "turn_id": "123e4567-e89b-42d3-a456-426614174000",
+                        "segment_sequence": 0,
                         "text": "Hello 😊 world",
                         "provider": "edge",
                         "voice": "zh-CN-XiaoxiaoNeural",
@@ -3879,6 +3917,8 @@ class AppApiTests(unittest.TestCase):
                 emoji_only_speech = client.post(
                     "/api/web/tts",
                     json={
+                        "turn_id": "123e4567-e89b-42d3-a456-426614174000",
+                        "segment_sequence": 1,
                         "text": "😊🎉",
                         "provider": "edge",
                         "voice": "zh-CN-XiaoxiaoNeural",
