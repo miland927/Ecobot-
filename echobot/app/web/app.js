@@ -16,6 +16,7 @@ import { createAsrModule } from "./features/asr.js";
 import { createChatModule } from "./features/chat/index.js";
 import { createLayoutModule } from "./features/layout/index.js";
 import { createLive2DModule } from "./features/live2d/index.js";
+import { createLlmModule } from "./features/llm.js";
 import { createRolesModule } from "./features/roles.js";
 import { createSessionsModule } from "./features/sessions.js";
 import { createTtsModule } from "./features/tts.js";
@@ -87,6 +88,11 @@ const sessions = createSessionsModule({
     setRunStatus: status.setRunStatus,
     stopSpeechPlayback: tts.stopSpeechPlayback,
 });
+const llm = createLlmModule({
+    addSystemMessage,
+    requestJson,
+    setRunStatus: status.setRunStatus,
+});
 const roles = createRolesModule({
     addMessage,
     normalizeSessionName,
@@ -151,6 +157,7 @@ async function initializePage() {
         chat,
         layout,
         live2d,
+        llm,
         roles,
         sessions,
         status,
@@ -172,6 +179,7 @@ async function initializePage() {
         const config = await requestJson("/api/web/config");
         appState.config = config;
         layout.applyRuntimeConfig(config.runtime);
+        llm.applyConfig(config.llm);
         const activeLive2DConfig = live2d.applyConfigToUI(config);
 
         live2d.initializePixiApplication();

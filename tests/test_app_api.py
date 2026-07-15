@@ -961,6 +961,317 @@ class AppApiTests(unittest.TestCase):
             self.assertEqual(200, roles.status_code)
             self.assertEqual(["default"], [item["name"] for item in roles.json()])
 
+    def test_web_llm_config_replaces_key_without_exposing_it(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            workspace = Path(temp_dir)
+            app = create_app(
+                runtime_options=RuntimeOptions(
+                    workspace=workspace,
+                    no_tools=True,
+                    no_skills=True,
+                    no_memory=True,
+                    no_heartbeat=True,
+                ),
+                channel_config_path=workspace / ".echobot" / "channels.json",
+                context_builder=build_test_context,
+            )
+
+            with TestClient(app) as client:
+                saved = client.put(
+                    "/api/web/llm",
+                    json={
+                        "base_url": "https://example.com/v1/",
+                        "model": "demo-model",
+                        "api_key_action": "replace",
+                        "api_key": "secret-key",
+                    },
+                )
+                config = client.get("/api/web/config")
+
+            self.assertEqual(200, saved.status_code)
+            self.assertEqual("https://example.com/v1", saved.json()["base_url"])
+            self.assertTrue(saved.json()["api_key_configured"])
+            self.assertTrue(saved.json()["sends_text_to_remote_provider"])
+            self.assertTrue(saved.json()["stores_api_key_in_plaintext_env"])
+            self.assertNotIn("secret-key", saved.text)
+            self.assertEqual("demo-model", config.json()["llm"]["model"])
+            self.assertNotIn("secret-key", config.text)
+            env_text = (workspace / ".env").read_text(encoding="utf-8")
+            self.assertIn("LLM_API_KEY=secret-key", env_text)
+
+    def test_web_llm_config_preserves_or_deletes_existing_key_explicitly(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            workspace = Path(temp_dir)
+            workspace.joinpath(".env").write_text(
+                "LLM_API_KEY=existing-key\nLLM_MODEL=old-model\n",
+                encoding="utf-8",
+            )
+            app = create_app(
+                runtime_options=RuntimeOptions(
+                    workspace=workspace,
+                    no_tools=True,
+                    no_skills=True,
+                    no_memory=True,
+                    no_heartbeat=True,
+                ),
+                channel_config_path=workspace / ".echobot" / "channels.json",
+                context_builder=build_test_context,
+            )
+
+            with TestClient(app) as client:
+                runtime = client.app.state.runtime
+                runtime.apply_llm_settings(
+                    runtime.llm_settings().__class__(
+                        api_key="existing-key",
+                        model="old-model",
+                        base_url="https://old.example/v1",
+                    )
+                )
+                preserved = client.put(
+                    "/api/web/llm",
+                    json={
+                        "base_url": "https://new.example/v1",
+                        "model": "new-model",
+                        "api_key_action": "preserve",
+                    },
+                )
+                deleted = client.put(
+                    "/api/web/llm",
+                    json={
+                        "base_url": "https://new.example/v1",
+                        "model": "new-model",
+                        "api_key_action": "delete",
+                    },
+                )
+
+            self.assertTrue(preserved.json()["api_key_configured"])
+            self.assertFalse(deleted.json()["api_key_configured"])
+            env_text = workspace.joinpath(".env").read_text(encoding="utf-8")
+            self.assertIn("LLM_API_KEY=your-api-key", env_text)
+            self.assertNotIn("existing-key", env_text + preserved.text + deleted.text)
+
+    def test_concurrent_web_llm_updates_keep_runtime_and_env_consistent(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            workspace = Path(temp_dir)
+            app = create_app(
+                runtime_options=RuntimeOptions(
+                    workspace=workspace,
+                    no_tools=True,
+                    no_skills=True,
+                    no_memory=True,
+                    no_heartbeat=True,
+                ),
+                channel_config_path=workspace / ".echobot" / "channels.json",
+                context_builder=build_test_context,
+            )
+
+            with TestClient(app) as client:
+                runtime = client.app.state.runtime
+
+                async def update(model: str, key: str):
+                    return await runtime.update_llm_settings(
+                        base_url=f"https://{model}.example/v1",
+                        model=model,
+                        api_key_action="replace",
+                        api_key=key,
+                    )
+
+                async def run_updates():
+                    return await asyncio.gather(
+                        update("first", "first-key"),
+                        update("second", "second-key"),
+                    )
+
+                first, second = asyncio.run(run_updates())
+                active = runtime.llm_settings()
+
+            env_values = dict(
+                line.split("=", 1)
+                for line in workspace.joinpath(".env").read_text(encoding="utf-8").splitlines()
+                if "=" in line
+            )
+            expected = first if active.model == first.model else second
+            self.assertEqual(expected.model, env_values["LLM_MODEL"])
+            self.assertEqual(expected.base_url, env_values["LLM_BASE_URL"])
+            self.assertEqual(expected.api_key, env_values["LLM_API_KEY"])
+
+    def test_deleted_web_llm_key_remains_unconfigured_after_restart(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            workspace = Path(temp_dir)
+            workspace.joinpath(".env").write_text(
+                "LLM_API_KEY=your-api-key\nLLM_MODEL=demo-model\nLLM_BASE_URL=https://remote.example/v1\nLLM_TIMEOUT=60\n",
+                encoding="utf-8",
+            )
+            app = create_app(
+                runtime_options=RuntimeOptions(
+                    workspace=workspace,
+                    no_tools=True,
+                    no_skills=True,
+                    no_memory=True,
+                    no_heartbeat=True,
+                ),
+                channel_config_path=workspace / ".echobot" / "channels.json",
+            )
+
+            with TestClient(app) as client:
+                runtime = client.app.state.runtime
+                config = client.get("/api/web/config")
+                with patch(
+                    "echobot.providers.openai_compatible.request.urlopen",
+                ) as mocked_urlopen:
+                    with self.assertRaisesRegex(RuntimeError, "API key is not configured"):
+                        asyncio.run(
+                            runtime.context.agent.provider.generate(
+                                [LLMMessage(role="user", content="private prompt")],
+                            )
+                        )
+
+            self.assertFalse(config.json()["llm"]["api_key_configured"])
+            mocked_urlopen.assert_not_called()
+
+    def test_deleted_web_llm_key_cannot_reach_provider(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            workspace = Path(temp_dir)
+            app = create_app(
+                runtime_options=RuntimeOptions(
+                    workspace=workspace,
+                    no_tools=True,
+                    no_skills=True,
+                    no_memory=True,
+                    no_heartbeat=True,
+                ),
+                channel_config_path=workspace / ".echobot" / "channels.json",
+                context_builder=build_test_context,
+            )
+
+            with TestClient(app) as client:
+                runtime = client.app.state.runtime
+                runtime.apply_llm_settings(
+                    runtime.llm_settings().__class__(
+                        api_key="existing-key",
+                        model="old-model",
+                        base_url="https://old.example/v1",
+                    )
+                )
+                deleted = client.put(
+                    "/api/web/llm",
+                    json={
+                        "base_url": "https://remote.example/v1",
+                        "model": "new-model",
+                        "api_key_action": "delete",
+                    },
+                )
+                with patch(
+                    "echobot.providers.openai_compatible.request.urlopen",
+                ) as mocked_urlopen:
+                    with self.assertRaisesRegex(RuntimeError, "API key is not configured"):
+                        asyncio.run(
+                            runtime.context.agent.provider.generate(
+                                [LLMMessage(role="user", content="private prompt")],
+                            )
+                        )
+
+            self.assertEqual(200, deleted.status_code)
+            mocked_urlopen.assert_not_called()
+
+    def test_web_llm_connection_failure_returns_only_whitelisted_error(self) -> None:
+        canaries = [
+            "provider-body-canary",
+            "https://private-provider.invalid/v1",
+            "private-key-canary",
+            "private-prompt-canary",
+            "D:/private/reference.wav",
+        ]
+        with tempfile.TemporaryDirectory() as temp_dir:
+            workspace = Path(temp_dir)
+            app = create_app(
+                runtime_options=RuntimeOptions(
+                    workspace=workspace,
+                    no_tools=True,
+                    no_skills=True,
+                    no_memory=True,
+                    no_heartbeat=True,
+                ),
+                channel_config_path=workspace / ".echobot" / "channels.json",
+                context_builder=build_test_context,
+            )
+
+            with TestClient(app) as client, patch.object(
+                client.app.state.runtime,
+                "test_llm_connection",
+                side_effect=RuntimeError(" ".join(canaries)),
+            ):
+                response = client.post(
+                    "/api/web/llm/test",
+                    json={
+                        "base_url": canaries[1],
+                        "model": "demo-model",
+                        "api_key_action": "replace",
+                        "api_key": canaries[2],
+                    },
+                )
+
+            self.assertEqual(502, response.status_code)
+            self.assertEqual("LLM provider connection test failed", response.json()["detail"])
+            for canary in canaries:
+                self.assertNotIn(canary, response.text)
+
+    def test_web_llm_config_rejects_invalid_base_url(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            workspace = Path(temp_dir)
+            app = create_app(
+                runtime_options=RuntimeOptions(
+                    workspace=workspace,
+                    no_tools=True,
+                    no_skills=True,
+                    no_memory=True,
+                    no_heartbeat=True,
+                ),
+                channel_config_path=workspace / ".echobot" / "channels.json",
+                context_builder=build_test_context,
+            )
+
+            with TestClient(app) as client:
+                response = client.put(
+                    "/api/web/llm",
+                    json={
+                        "base_url": "not-a-url",
+                        "model": "demo-model",
+                        "api_key": "secret-key",
+                    },
+                )
+
+            self.assertEqual(400, response.status_code)
+            self.assertIn("Base URL", response.json()["detail"])
+
+    def test_web_llm_config_rejects_credentials_embedded_in_base_url(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            workspace = Path(temp_dir)
+            app = create_app(
+                runtime_options=RuntimeOptions(
+                    workspace=workspace,
+                    no_tools=True,
+                    no_skills=True,
+                    no_memory=True,
+                    no_heartbeat=True,
+                ),
+                channel_config_path=workspace / ".echobot" / "channels.json",
+                context_builder=build_test_context,
+            )
+
+            with TestClient(app) as client:
+                response = client.put(
+                    "/api/web/llm",
+                    json={
+                        "base_url": "https://user:password@example.com/v1",
+                        "model": "demo-model",
+                    },
+                )
+
+            self.assertEqual(400, response.status_code)
+            self.assertEqual("Base URL must not contain credentials", response.json()["detail"])
+            self.assertNotIn("password", workspace.joinpath(".env").read_text(encoding="utf-8") if workspace.joinpath(".env").exists() else "")
+
     def test_session_and_chat_endpoints_share_runtime_state(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             workspace = Path(temp_dir)
@@ -1988,10 +2299,12 @@ class AppApiTests(unittest.TestCase):
                 self.assertTrue(job_id)
 
                 trace_response = None
-                for _ in range(20):
+                for _ in range(100):
                     trace_response = client.get(f"/api/chat/jobs/{job_id}/trace")
-                    events = trace_response.json()["events"]
-                    if events and events[-1]["event"] == "turn_completed":
+                    payload = trace_response.json()
+                    events = payload["events"]
+                    trace_completed = events and events[-1]["event"] == "turn_completed"
+                    if trace_completed and payload["status"] != "running":
                         break
                     time.sleep(0.01)
 
@@ -2327,6 +2640,10 @@ class AppApiTests(unittest.TestCase):
                 self.assertIn('id="tts-provider-select"', page.text)
                 self.assertIn('id="asr-provider-select"', page.text)
                 self.assertIn('id="route-mode-select"', page.text)
+                self.assertIn('id="llm-panel"', page.text)
+                self.assertIn('id="llm-delete-key-button"', page.text)
+                self.assertIn("明文保存在本机项目的 .env", page.text)
+                self.assertIn("远程 LLM 会收到你提交的普通对话文本", page.text)
                 self.assertIn('id="runtime-panel"', page.text)
                 self.assertIn('id="runtime-reset-button"', page.text)
                 self.assertIn('id="delegated-ack-checkbox"', page.text)

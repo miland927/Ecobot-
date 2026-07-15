@@ -7,6 +7,7 @@ export function wireAppEvents(features) {
         chat,
         layout,
         live2d,
+        llm,
         roles,
         sessions,
         tts,
@@ -149,6 +150,9 @@ export function wireAppEvents(features) {
         layout.handleWebPrivateNetworkToggle,
     );
     bindOptionalAsyncChange(DOM.shellSafetyModeSelect, layout.handleShellSafetyModeChange);
+    bindOptionalClick(DOM.llmDeleteKeyButton, llm.handleDeleteKey);
+    bindOptionalClick(DOM.llmTestButton, llm.handleTest);
+    bindOptionalClick(DOM.llmSaveButton, llm.handleSave);
     bindOptionalClick(DOM.runtimeResetButton, (event) => {
         layout.stopSummaryButtonToggle(event);
         layout.handleRuntimeReset();

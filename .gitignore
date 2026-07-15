@@ -6,9 +6,13 @@ __pycache__/
 
 # Virtual environments
 .venv/
+.venv*/
 venv/
 env/
 ENV/
+
+# Local process markers
+*.pid
 
 # Build artifacts
 build/

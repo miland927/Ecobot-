@@ -116,6 +116,29 @@
     margin-top: 0;
 }
 
+.llm-panel {
+    border-color: rgba(117, 75, 39, 0.22);
+    background: linear-gradient(135deg, rgba(255, 250, 242, 0.94), rgba(242, 225, 204, 0.62));
+}
+
+.llm-privacy-notice {
+    margin: 10px 0 0;
+    line-height: 1.55;
+}
+
+.llm-detail {
+    min-height: 1.3em;
+    margin: 10px 0 0;
+}
+
+.llm-detail.is-error {
+    color: #a33a2b;
+}
+
+.llm-detail.is-success {
+    color: #39704b;
+}
+
 .settings-panel-body > .cron-panel,
 .settings-panel-body > .heartbeat-panel {
     margin-top: 18px;

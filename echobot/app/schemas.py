@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
@@ -379,6 +379,26 @@ class WebStageConfigModel(BaseModel):
     backgrounds: list[WebStageBackgroundModel] = Field(default_factory=list)
 
 
+class WebLLMConfigModel(BaseModel):
+    base_url: str = "https://api.openai.com/v1"
+    model: str = ""
+    api_key_configured: bool = False
+    sends_text_to_remote_provider: bool = True
+    stores_api_key_in_plaintext_env: bool = True
+
+
+class UpdateWebLLMConfigRequest(BaseModel):
+    base_url: str
+    model: str
+    api_key_action: Literal["preserve", "replace", "delete"] = "preserve"
+    api_key: str | None = None
+
+
+class WebLLMTestResponse(BaseModel):
+    ok: bool = True
+    detail: str = "Connection successful"
+
+
 class WebRuntimeConfigModel(BaseModel):
     delegated_ack_enabled: bool = True
     shell_safety_mode: str = "danger-full-access"
@@ -392,6 +412,7 @@ class WebConfigResponse(BaseModel):
     role_name: str = "default"
     route_mode: RouteMode = DEFAULT_ROUTE_MODE
     runtime: WebRuntimeConfigModel = Field(default_factory=WebRuntimeConfigModel)
+    llm: WebLLMConfigModel = Field(default_factory=WebLLMConfigModel)
     live2d: WebLive2DConfigModel = Field(default_factory=WebLive2DConfigModel)
     stage: WebStageConfigModel = Field(default_factory=WebStageConfigModel)
     asr: WebASRConfigModel = Field(default_factory=WebASRConfigModel)

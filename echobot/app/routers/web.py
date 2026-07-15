@@ -14,12 +14,15 @@ from ..schemas import (
     UpdateWebASRProviderRequest,
     UpdateWebLive2DAnnotationRequest,
     UpdateWebLive2DHotkeyRequest,
+    UpdateWebLLMConfigRequest,
     UpdateWebRuntimeConfigRequest,
     WebASRConfigModel,
     WebLive2DAnnotationResponse,
     WebConfigResponse,
     WebLive2DConfigModel,
     WebLive2DHotkeyResponse,
+    WebLLMConfigModel,
+    WebLLMTestResponse,
     WebRuntimeConfigModel,
     WebStageConfigModel,
 )
@@ -53,8 +56,67 @@ async def get_web_config(
         role_name=role_name,
         route_mode=route_mode,
         runtime_config=runtime_snapshot,
+        llm_settings=runtime.llm_settings(),
     )
     return WebConfigResponse(**payload)
+
+
+@router.put("/web/llm", response_model=WebLLMConfigModel)
+async def update_web_llm_config(
+    request: UpdateWebLLMConfigRequest,
+    runtime=Depends(get_app_runtime),
+) -> WebLLMConfigModel:
+    try:
+        settings = await runtime.update_llm_settings(
+            base_url=request.base_url,
+            model=request.model,
+            api_key_action=request.api_key_action,
+            api_key=request.api_key,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    return WebLLMConfigModel(
+        base_url=settings.base_url,
+        model=settings.model,
+        api_key_configured=bool(settings.api_key and settings.api_key != "your-api-key"),
+        sends_text_to_remote_provider=True,
+        stores_api_key_in_plaintext_env=True,
+    )
+
+
+@router.post("/web/llm/test", response_model=WebLLMTestResponse)
+async def test_web_llm_config(
+    request: UpdateWebLLMConfigRequest,
+    runtime=Depends(get_app_runtime),
+) -> WebLLMTestResponse:
+    current_settings = runtime.llm_settings()
+    if request.api_key_action == "preserve":
+        api_key = current_settings.api_key
+    elif request.api_key_action == "replace":
+        api_key = request.api_key.strip() if request.api_key is not None else ""
+    else:
+        api_key = ""
+    try:
+        base_url, model = runtime.web_console_service.validate_llm_settings(
+            base_url=request.base_url,
+            model=request.model,
+        )
+        if request.api_key_action == "replace" and not api_key:
+            raise ValueError("API key is required when testing a replacement key")
+        await runtime.test_llm_connection(
+            base_url=base_url,
+            model=model,
+            api_key=api_key,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from None
+    except RuntimeError:
+        raise HTTPException(
+            status_code=502,
+            detail="LLM provider connection test failed",
+        ) from None
+    return WebLLMTestResponse()
 
 
 @router.patch("/web/runtime", response_model=WebRuntimeConfigModel)

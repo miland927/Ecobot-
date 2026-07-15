@@ -299,6 +299,37 @@
                             </select>
                         </label>
                     </div>
+                    <details id="llm-panel" class="stage-background-panel llm-panel" open>
+                        <summary class="stage-background-header">
+                            <div class="stage-background-header-main">
+                                <p class="section-title">LLM 模型连接</p>
+                                <span class="muted-text">OpenAI 兼容接口</span>
+                            </div>
+                        </summary>
+                        <div class="stage-background-panel-body">
+                            <div class="field-grid">
+                                <label class="field field-span-full">
+                                    <span>Base URL</span>
+                                    <input id="llm-base-url-input" type="url" placeholder="https://api.openai.com/v1" autocomplete="url">
+                                </label>
+                                <label class="field">
+                                    <span>模型名</span>
+                                    <input id="llm-model-input" type="text" placeholder="例如：gpt-4o-mini" autocomplete="off">
+                                </label>
+                                <label class="field">
+                                    <span>API Key</span>
+                                    <input id="llm-api-key-input" type="password" placeholder="请输入 API Key" autocomplete="new-password">
+                                </label>
+                            </div>
+                            <p class="muted-text llm-privacy-notice">API Key 将以明文保存在本机项目的 .env 文件中，页面不会回显完整 Key。远程 LLM 会收到你提交的普通对话文本；原始语音和本地语音资产不会发送给 LLM。</p>
+                            <p id="llm-detail" class="muted-text llm-detail">正在读取配置...</p>
+                            <div class="stage-background-actions">
+                                <button id="llm-delete-key-button" class="ghost-button ghost-button-compact" type="button">删除已保存 Key</button>
+                                <button id="llm-test-button" class="ghost-button ghost-button-compact" type="button">测试连接</button>
+                                <button id="llm-save-button" class="primary-button" type="button">保存并应用</button>
+                            </div>
+                        </div>
+                    </details>
                     <details id="runtime-panel" class="stage-background-panel runtime-panel" open>
                         <summary class="stage-background-header">
                             <div class="stage-background-header-main">

@@ -1,8 +1,9 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Callable
+from collections.abc import AsyncIterator, Callable, Sequence
 from pathlib import Path
+from typing import Any
 
 from ..asr import ASRService, build_default_asr_service
 from ..channels import ChannelManager, ChannelsConfig, MessageBus, load_channels_config
@@ -12,6 +13,8 @@ from ..gateway import (
     GatewaySessionService,
     RouteSessionStore,
 )
+from ..models import LLMMessage, LLMResponse, LLMTool
+from ..providers.base import LLMProvider
 from ..runtime.bootstrap import RuntimeContext, RuntimeOptions, build_runtime_context
 from ..runtime.session_service import SessionLifecycleService
 from ..tts import TTSService, build_default_tts_service
@@ -19,11 +22,48 @@ from .services.chat import ChatService
 from .services.channels import ChannelService
 from .services.roles import RoleService
 from .services.web_console import WebConsoleService
+from ..providers.openai_compatible import OpenAICompatibleProvider, OpenAICompatibleSettings
 
 
 RuntimeContextBuilder = Callable[[RuntimeOptions], RuntimeContext]
 TTSServiceBuilder = Callable[[Path], TTSService]
 ASRServiceBuilder = Callable[[Path], ASRService]
+
+
+class UnconfiguredLLMProvider(LLMProvider):
+    def __init__(self, settings: OpenAICompatibleSettings) -> None:
+        self.settings = settings
+
+    async def generate(
+        self,
+        messages: Sequence[LLMMessage],
+        *,
+        tools: Sequence[LLMTool] | None = None,
+        tool_choice: str | dict[str, Any] | None = None,
+        temperature: float | None = None,
+        max_tokens: int | None = None,
+    ) -> LLMResponse:
+        del messages, tools, tool_choice, temperature, max_tokens
+        raise RuntimeError("LLM API key is not configured")
+
+    async def stream_generate(
+        self,
+        messages: Sequence[LLMMessage],
+        *,
+        tools: Sequence[LLMTool] | None = None,
+        tool_choice: str | dict[str, Any] | None = None,
+        temperature: float | None = None,
+        max_tokens: int | None = None,
+    ) -> AsyncIterator[str]:
+        await self.generate(
+            messages,
+            tools=tools,
+            tool_choice=tool_choice,
+            temperature=temperature,
+            max_tokens=max_tokens,
+        )
+        if False:
+            yield ""
 
 
 class AppRuntime:
@@ -60,6 +100,7 @@ class AppRuntime:
         self.web_console_service: WebConsoleService | None = None
         self.tts_service: TTSService | None = None
         self.asr_service: ASRService | None = None
+        self._llm_settings_lock = asyncio.Lock()
         self._started = False
 
     @property
@@ -73,6 +114,12 @@ class AppRuntime:
             return
 
         self.context = self._context_builder(self.runtime_options)
+        initial_settings = self.llm_settings()
+        if (
+            isinstance(self.context.agent.provider, OpenAICompatibleProvider)
+            and not _has_usable_api_key(initial_settings.api_key)
+        ):
+            self.apply_llm_settings(initial_settings)
         self.bus = MessageBus()
         self.channels_config = load_channels_config(self.channel_config_path)
         self.channel_manager = ChannelManager(
@@ -131,6 +178,111 @@ class AppRuntime:
             name="echobot_gateway_runtime",
         )
         self._started = True
+
+    def llm_settings(self) -> OpenAICompatibleSettings:
+        if self.context is None:
+            raise RuntimeError("EchoBot runtime is not ready")
+        settings = getattr(self.context.agent.provider, "settings", None)
+        if isinstance(settings, OpenAICompatibleSettings):
+            return settings
+        return OpenAICompatibleSettings(
+            api_key="",
+            model="",
+        )
+
+    def apply_llm_settings(self, settings: OpenAICompatibleSettings) -> None:
+        if self.context is None:
+            raise RuntimeError("EchoBot runtime is not ready")
+
+        attachment_store = self.context.attachment_store
+
+        def provider() -> LLMProvider:
+            if not _has_usable_api_key(settings.api_key):
+                return UnconfiguredLLMProvider(settings)
+            return OpenAICompatibleProvider(settings, attachment_store=attachment_store)
+
+        self.context.agent.provider = provider()
+        self.context.session_runner._agent.provider = provider()
+        decider_agent = self.context.coordinator._decision_engine._decider_agent
+        if decider_agent is not None:
+            decider_agent.provider = provider()
+        self.context.coordinator._roleplay_engine._role_agent.provider = provider()
+        if self.context.heartbeat_service is not None:
+            self.context.heartbeat_service.provider = provider()
+
+    async def update_llm_settings(
+        self,
+        *,
+        base_url: str,
+        model: str,
+        api_key_action: str,
+        api_key: str | None,
+    ) -> OpenAICompatibleSettings:
+        if self.web_console_service is None:
+            raise RuntimeError("EchoBot runtime is not ready")
+        async with self._llm_settings_lock:
+            current_settings = self.llm_settings()
+            normalized_key = api_key.strip() if api_key is not None else None
+            if api_key_action == "preserve":
+                effective_api_key = current_settings.api_key
+            elif api_key_action == "replace":
+                if not normalized_key:
+                    raise ValueError("API key is required when replacing the stored key")
+                effective_api_key = normalized_key
+            else:
+                effective_api_key = "your-api-key"
+            normalized_url, normalized_model = self.web_console_service.validate_llm_settings(
+                base_url=base_url,
+                model=model,
+            )
+            settings = OpenAICompatibleSettings(
+                api_key=effective_api_key,
+                model=normalized_model,
+                base_url=normalized_url,
+                timeout=current_settings.timeout,
+                extra_headers=dict(current_settings.extra_headers),
+                extra_body=dict(current_settings.extra_body),
+            )
+            await self.web_console_service.save_llm_settings(
+                base_url=normalized_url,
+                model=normalized_model,
+                api_key_action=api_key_action,
+                api_key=normalized_key,
+            )
+            self.apply_llm_settings(settings)
+            return settings
+
+    async def test_llm_connection(
+        self,
+        *,
+        base_url: str,
+        model: str,
+        api_key: str,
+    ) -> None:
+        if self.context is None:
+            raise RuntimeError("EchoBot runtime is not ready")
+        current_settings = self.llm_settings()
+        provider = OpenAICompatibleProvider(
+            OpenAICompatibleSettings(
+                api_key=api_key,
+                model=model,
+                base_url=base_url,
+                timeout=min(current_settings.timeout, 30),
+                extra_headers=dict(current_settings.extra_headers),
+                extra_body=dict(current_settings.extra_body),
+            ),
+            attachment_store=self.context.attachment_store,
+        )
+        try:
+            await provider.generate(
+                [LLMMessage(role="user", content="Reply with OK only.")],
+                temperature=0,
+                max_tokens=8,
+            )
+        finally:
+            close = getattr(provider, "close", None)
+            if close is not None:
+                await close()
 
     async def stop(self) -> None:
         if not self._started:
@@ -201,6 +353,11 @@ class AppRuntime:
             },
             "jobs": job_counts,
         }
+
+
+def _has_usable_api_key(api_key: str) -> bool:
+    normalized = api_key.strip()
+    return bool(normalized and normalized != "your-api-key")
 
 
 def _default_context_builder(options: RuntimeOptions) -> RuntimeContext:

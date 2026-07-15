@@ -5,8 +5,10 @@ from pathlib import Path
 from typing import Any
 
 from ....asr import ASRService
+from ....providers.openai_compatible import OpenAICompatibleSettings
 from ....tts import TTSService
 from .live2d import Live2DService, Live2DUploadFile
+from .llm import WebLLMSettingsService, public_llm_config
 from .settings import WebRuntimeSettingsService
 from .stage import StageBackgroundService
 
@@ -22,6 +24,7 @@ class WebConsoleService:
         self._asr_service = asr_service
         app_root = Path(__file__).resolve().parents[2]
         self._runtime_settings_service = WebRuntimeSettingsService(workspace)
+        self._llm_settings_service = WebLLMSettingsService(workspace)
         self._live2d_service = Live2DService(
             workspace / ".echobot" / "live2d",
             app_root / "builtin_live2d",
@@ -58,6 +61,7 @@ class WebConsoleService:
         role_name: str,
         route_mode: str,
         runtime_config: dict[str, Any],
+        llm_settings: OpenAICompatibleSettings,
     ) -> dict[str, Any]:
         live2d = await self._live2d_service.build_config()
         stage = await self._stage_background_service.build_config()
@@ -66,6 +70,7 @@ class WebConsoleService:
             "role_name": role_name,
             "route_mode": route_mode,
             "runtime": dict(runtime_config),
+            "llm": public_llm_config(llm_settings),
             "live2d": live2d or self._live2d_service.empty_config(),
             "stage": stage,
             "asr": asdict(await self._asr_service.status_snapshot()),
@@ -85,6 +90,32 @@ class WebConsoleService:
 
     async def build_stage_config(self) -> dict[str, Any]:
         return await self._stage_background_service.build_config()
+
+    def validate_llm_settings(self, *, base_url: str, model: str) -> tuple[str, str]:
+        return self._llm_settings_service.validate(base_url=base_url, model=model)
+
+    async def save_llm_settings(
+        self,
+        *,
+        base_url: str,
+        model: str,
+        api_key_action: str,
+        api_key: str | None,
+    ) -> tuple[str, str]:
+        normalized_url, normalized_model = self._llm_settings_service.validate(
+            base_url=base_url,
+            model=model,
+        )
+        normalized_key = api_key.strip() if api_key is not None else None
+        if api_key_action == "replace" and not normalized_key:
+            raise ValueError("API key is required when replacing the stored key")
+        await self._llm_settings_service.save(
+            base_url=normalized_url,
+            model=normalized_model,
+            api_key_action=api_key_action,
+            api_key=normalized_key,
+        )
+        return normalized_url, normalized_model
 
     async def set_selected_asr_provider(self, provider_name: str) -> dict[str, Any]:
         await self._asr_service.set_selected_asr_provider(provider_name)
