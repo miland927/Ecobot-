@@ -18,6 +18,7 @@ export const messageState = {
 export const chatState = {
     chatBusy: false,
     activeChatJobId: "",
+    activeTurnContext: null,
     composerImages: [],
     composerFiles: [],
 };

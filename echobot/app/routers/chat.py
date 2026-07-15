@@ -57,8 +57,11 @@ async def run_chat(
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    except RuntimeError as exc:
-        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    except RuntimeError:
+        raise HTTPException(
+            status_code=502,
+            detail="LLM provider request failed",
+        ) from None
 
     return ChatResponse(
         session_name=result.session.name,
@@ -126,12 +129,12 @@ async def run_chat_stream(
                     }
                 )
             )
-        except RuntimeError as exc:
+        except RuntimeError:
             await queue.put(
                 _stream_payload_bytes(
                     {
                         "type": "error",
-                        "message": str(exc),
+                        "message": "LLM provider request failed",
                     }
                 )
             )

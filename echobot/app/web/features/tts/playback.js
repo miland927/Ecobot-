@@ -3,8 +3,16 @@ import {
     TTS_STREAM_FIRST_SEGMENT_SENTENCES,
     appState,
     audioState,
+    chatState,
     live2dState,
 } from "../../core/store.js";
+import {
+    TURN_END_REASONS,
+    classifySpeechError,
+    createTurnContext,
+    endTurn,
+    turnErrorMessage,
+} from "../turn-lifecycle.js";
 import { createSpeechCorrelation, responseMatchesCorrelation } from "./correlation.js";
 import { drainSpeechSessionSegments, prepareTextForTts } from "./text.js";
 
@@ -39,10 +47,12 @@ export function createTtsPlaybackController(deps) {
         await waitForSpeechSessionStart(speechSession);
     }
 
-    function createSpeechSession() {
+    function createSpeechSession(turnContext = null) {
         const correlation = createSpeechCorrelation();
+        const activeTurnContext = turnContext || createTurnContext(correlation.turnId);
         const speechSession = {
-            turnId: correlation.turnId,
+            turnId: activeTurnContext.turnId,
+            turnContext: activeTurnContext,
             nextSegmentSequence: correlation.nextSegment,
             rawText: "",
             pendingText: "",
@@ -74,6 +84,7 @@ export function createTtsPlaybackController(deps) {
 
         speechSession.cancelled = true;
         speechSession.finalized = true;
+        speechSession.queue = [];
         resolveSpeechSessionStart(speechSession);
         notifySpeechSessionEvent(speechSession);
 
@@ -165,6 +176,7 @@ export function createTtsPlaybackController(deps) {
                 preparedText,
                 speechSession.turnId,
                 segmentSequence,
+                speechSession.turnContext.abortController.signal,
             ),
         });
         DOM.stopAudioButton.disabled = false;
@@ -293,7 +305,7 @@ export function createTtsPlaybackController(deps) {
         }
     }
 
-    async function synthesizeSpeechAudioBuffer(text, turnId, segmentSequence) {
+    async function synthesizeSpeechAudioBuffer(text, turnId, segmentSequence, signal) {
         if (!isSpeechTurnActive(turnId)) {
             return null;
         }
@@ -320,6 +332,7 @@ export function createTtsPlaybackController(deps) {
                     || (appState.config.tts.default_voices || {})[audioState.selectedTtsProvider]
                     || appState.config.tts.default_voice,
             }),
+            signal: signal,
         });
 
         if (!response.ok) {
@@ -337,7 +350,13 @@ export function createTtsPlaybackController(deps) {
             return null;
         }
 
-        return await audioState.audioContext.decodeAudioData(audioBytes.slice(0));
+        try {
+            return await audioState.audioContext.decodeAudioData(audioBytes.slice(0));
+        } catch (_error) {
+            const decodeError = new Error("Audio decode failed");
+            decodeError.name = "EncodingError";
+            throw decodeError;
+        }
     }
 
     async function playSpeechAudioBuffer(audioBuffer, turnId) {
@@ -364,13 +383,23 @@ export function createTtsPlaybackController(deps) {
         });
 
         sourceNode.onended = () => {
-            clearSpeechState();
+            if (audioState.audioSourceNode === sourceNode) {
+                clearSpeechState();
+                return;
+            }
+            resolveSpeechWaiter();
         };
 
         startLipSyncLoop();
-        sourceNode.start(0);
-        setRunStatus("正在播报回复");
-        await playbackEnded;
+        try {
+            sourceNode.start(0);
+            setRunStatus("正在播报回复");
+            await playbackEnded;
+        } catch (_error) {
+            const playbackError = new Error("Audio playback failed");
+            playbackError.name = "PlaybackError";
+            throw playbackError;
+        }
     }
 
     function isSpeechTurnActive(turnId) {
@@ -384,15 +413,29 @@ export function createTtsPlaybackController(deps) {
     }
 
     function reportSpeechError(error) {
-        console.error(error);
+        console.error("Speech turn failed", error && error.name ? error.name : "Error");
+        const speechSession = audioState.activeSpeechSession;
+        const reason = classifySpeechError(error);
+        if (speechSession) {
+            endTurn(speechSession.turnContext, reason);
+            cancelSpeechSession(speechSession);
+        }
         clearSpeechState();
         DOM.stopAudioButton.disabled = true;
-        setRunStatus(error.message || "语音播放失败");
-        addMessage("system", `TTS 失败：${error.message || error}`, "状态");
+        const message = turnErrorMessage(reason);
+        setRunStatus(message);
+        addMessage("system", message, "状态");
     }
 
-    function stopSpeechPlayback() {
-        cancelSpeechSession(audioState.activeSpeechSession);
+    function stopSpeechPlayback(reason = TURN_END_REASONS.CLIENT_CANCELLED) {
+        const speechSession = audioState.activeSpeechSession;
+        if (speechSession) {
+            endTurn(speechSession.turnContext, reason);
+        }
+        if (chatState.activeTurnContext) {
+            endTurn(chatState.activeTurnContext, reason);
+        }
+        cancelSpeechSession(speechSession);
         if (audioState.audioSourceNode) {
             try {
                 audioState.audioSourceNode.stop();

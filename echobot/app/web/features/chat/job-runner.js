@@ -5,6 +5,15 @@ import {
     hasMessageContent,
     messageContentToText,
 } from "../../modules/content.js";
+import { createOpaqueTurnId } from "../tts/correlation.js";
+import {
+    TURN_END_REASONS,
+    classifyTurnError,
+    createTurnContext,
+    endTurn,
+    isCurrentTurn,
+    turnErrorMessage,
+} from "../turn-lifecycle.js";
 
 export function createChatRunner(deps) {
     const {
@@ -61,7 +70,9 @@ export function createChatRunner(deps) {
         setActiveBackgroundJob("");
         resetTracePanel();
         setChatBusy(true);
-        const speechSession = audioState.ttsEnabled ? createSpeechSession() : null;
+        const turnContext = createTurnContext(createOpaqueTurnId());
+        chatState.activeTurnContext = turnContext;
+        const speechSession = audioState.ttsEnabled ? createSpeechSession(turnContext) : null;
         setRunStatus("正在请求回复...");
 
         addMessage(
@@ -109,6 +120,9 @@ export function createChatRunner(deps) {
                 },
                 {
                     onChunk(delta) {
+                        if (!isCurrentTurn(turnContext, chatState.activeTurnContext)) {
+                            return;
+                        }
                         streamedText += delta;
                         updateMessage(
                             assistantMessageId,
@@ -119,7 +133,11 @@ export function createChatRunner(deps) {
                         queueSpeechSessionText(speechSession, delta);
                     },
                 },
+                { signal: turnContext.abortController.signal },
             );
+            if (!isCurrentTurn(turnContext, chatState.activeTurnContext)) {
+                return;
+            }
             DOM.promptInput.value = "";
             clearComposerAttachments();
 
@@ -208,17 +226,31 @@ export function createChatRunner(deps) {
                 announceNewMessages: false,
             });
         } catch (error) {
-            console.error(error);
-            stopSpeechPlayback();
+            const reason = classifyTurnError(error, turnContext);
+            console.error("Chat turn failed", reason);
+            endTurn(turnContext, reason);
+            stopSpeechPlayback(reason);
             if (assistantMessageId && !streamedText.trim()) {
                 removeMessage(assistantMessageId);
             }
-            addMessage("system", `请求失败：${error.message || error}`, "状态");
-            setRunStatus(error.message || "请求失败");
+            if (
+                reason !== TURN_END_REASONS.CLIENT_CANCELLED
+                && reason !== TURN_END_REASONS.PROVIDER_CANCELLED
+                && reason !== TURN_END_REASONS.TTS_FAILED
+                && reason !== TURN_END_REASONS.DECODE_FAILED
+                && reason !== TURN_END_REASONS.PLAYBACK_FAILED
+            ) {
+                const message = turnErrorMessage(reason);
+                addMessage("system", message, "状态");
+                setRunStatus(message);
+            }
         } finally {
-            setActiveBackgroundJob("");
-            setChatBusy(false);
-            void drainVoicePromptQueue();
+            if (chatState.activeTurnContext === turnContext) {
+                chatState.activeTurnContext = null;
+                setActiveBackgroundJob("");
+                setChatBusy(false);
+                void drainVoicePromptQueue();
+            }
         }
     }
 

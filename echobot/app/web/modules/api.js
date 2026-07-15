@@ -33,13 +33,14 @@ export async function deleteAttachment(attachmentId) {
     }
 }
 
-export async function requestChatStream(payload, handlers) {
+export async function requestChatStream(payload, handlers, options = {}) {
     const response = await fetch("/api/chat/stream", {
         method: "POST",
         headers: {
             "Content-Type": "application/json",
         },
         body: JSON.stringify(payload),
+        signal: options.signal,
     });
 
     if (!response.ok) {

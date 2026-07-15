@@ -329,7 +329,12 @@ async def synthesize_tts(
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except RuntimeError as exc:
-        raise HTTPException(status_code=503, detail=str(exc)) from exc
+        detail = (
+            "TTS provider cancelled request"
+            if str(exc) == "TTS provider cancelled request"
+            else "TTS provider request failed"
+        )
+        raise HTTPException(status_code=503, detail=detail) from None
 
     return Response(
         content=speech.audio_bytes,

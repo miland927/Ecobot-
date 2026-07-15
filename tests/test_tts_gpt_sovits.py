@@ -203,6 +203,23 @@ class GPTSoVITSProviderTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual("localhost", resolver.call_args_list[0].args[0])
         self.assertEqual("127.0.0.1", resolver.call_args_list[1].args[0])
 
+    async def test_non_success_and_empty_audio_use_whitelisted_errors(self) -> None:
+        with _FixtureServer() as fixture:
+            _FixtureHandler.response_status = 500
+            _FixtureHandler.response_body = b"provider-body-canary"
+            provider = _provider_for_url(fixture.url)
+            with self.assertRaisesRegex(RuntimeError, "request failed with HTTP 500") as raised:
+                await provider.synthesize(text="private prompt")
+            self.assertNotIn("provider-body-canary", str(raised.exception))
+            self.assertNotIn("private prompt", str(raised.exception))
+            self.assertNotIn(fixture.url, str(raised.exception))
+
+        with _FixtureServer() as fixture:
+            _FixtureHandler.response_body = b""
+            provider = _provider_for_url(fixture.url)
+            with self.assertRaisesRegex(RuntimeError, "returned empty audio"):
+                await provider.synthesize(text="private prompt")
+
     async def test_rejects_unsafe_content_oversize_and_sanitizes_errors(self) -> None:
         with _FixtureServer() as fixture:
             provider = _provider_for_url(fixture.url, max_response_bytes=4)

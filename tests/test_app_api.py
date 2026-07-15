@@ -205,6 +205,28 @@ class FakeTTSProvider(TTSProvider):
         )
 
 
+class FailingTTSProvider(TTSProvider):
+    name = "failing"
+    label = "Failing TTS"
+
+    @property
+    def default_voice(self) -> str:
+        return "failure-profile"
+
+    async def synthesize(
+        self,
+        *,
+        text: str,
+        options: TTSSynthesisOptions | None = None,
+    ) -> SynthesizedSpeech:
+        del text, options
+        raise RuntimeError(
+            "provider-body-canary https://private-provider.invalid/v1 "
+            "sk-private-key-canary private-prompt-canary private-reference-canary "
+            "D:/private/reference.wav ENV_SECRET_CANARY"
+        )
+
+
 class FakeKokoroTTSProvider(TTSProvider):
     name = "kokoro"
     label = "Fake Sherpa Kokoro"
@@ -496,6 +518,7 @@ def build_test_tts_service(_workspace: Path) -> TTSService:
     return TTSService(
         {
             "edge": FakeTTSProvider(),
+            "failing": FailingTTSProvider(),
             "kokoro": FakeKokoroTTSProvider(),
         },
         default_provider="edge",
@@ -1173,6 +1196,43 @@ class AppApiTests(unittest.TestCase):
 
             self.assertEqual(200, deleted.status_code)
             mocked_urlopen.assert_not_called()
+
+    def test_chat_stream_failure_returns_only_whitelisted_provider_error(self) -> None:
+        canaries = [
+            "provider-body-canary",
+            "https://private-provider.invalid/v1",
+            "sk-private-key-canary",
+            "private-prompt-canary",
+            "D:/private/reference.wav",
+            "ENV_SECRET_CANARY",
+        ]
+        with tempfile.TemporaryDirectory() as temp_dir:
+            workspace = Path(temp_dir)
+            app = create_app(
+                runtime_options=RuntimeOptions(
+                    workspace=workspace,
+                    no_tools=True,
+                    no_skills=True,
+                    no_memory=True,
+                    no_heartbeat=True,
+                ),
+                channel_config_path=workspace / ".echobot" / "channels.json",
+                context_builder=build_test_context,
+            )
+            with TestClient(app) as client, patch.object(
+                client.app.state.runtime.chat_service,
+                "run_prompt_stream",
+                side_effect=RuntimeError(" ".join(canaries)),
+            ):
+                response = client.post(
+                    "/api/chat/stream",
+                    json={"session_name": "default", "prompt": "private-prompt-canary"},
+                )
+
+        self.assertEqual(200, response.status_code)
+        self.assertIn("LLM provider request failed", response.text)
+        for canary in canaries:
+            self.assertNotIn(canary, response.text)
 
     def test_web_llm_connection_failure_returns_only_whitelisted_error(self) -> None:
         canaries = [
@@ -3858,6 +3918,46 @@ class AppApiTests(unittest.TestCase):
             self.assertEqual("kokoro", kokoro_speech.headers["x-tts-provider"])
             self.assertEqual("zf_001", kokoro_speech.headers["x-tts-voice"])
             self.assertIn(b"fake-kokoro:zf_001:\xe4\xbd\xa0\xe5\xa5\xbd", kokoro_speech.content)
+
+    def test_web_tts_endpoint_returns_only_whitelisted_provider_error(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            workspace = Path(temp_dir)
+            app = create_app(
+                runtime_options=RuntimeOptions(
+                    workspace=workspace,
+                    no_tools=True,
+                    no_skills=True,
+                    no_memory=True,
+                    no_heartbeat=True,
+                ),
+                channel_config_path=workspace / ".echobot" / "channels.json",
+                context_builder=build_test_context,
+                tts_service_builder=build_test_tts_service,
+                asr_service_builder=build_test_asr_service,
+            )
+            with TestClient(app) as client:
+                response = client.post(
+                    "/api/web/tts",
+                    json={
+                        "turn_id": "123e4567-e89b-42d3-a456-426614174000",
+                        "segment_sequence": 0,
+                        "text": "private-prompt-canary",
+                        "provider": "failing",
+                    },
+                )
+
+        self.assertEqual(503, response.status_code)
+        self.assertEqual("TTS provider request failed", response.json()["detail"])
+        for canary in [
+            "provider-body-canary",
+            "https://private-provider.invalid/v1",
+            "sk-private-key-canary",
+            "private-prompt-canary",
+            "private-reference-canary",
+            "D:/private/reference.wav",
+            "ENV_SECRET_CANARY",
+        ]:
+            self.assertNotIn(canary, response.text)
 
     def test_web_tts_endpoint_rejects_invalid_turn_correlation(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
