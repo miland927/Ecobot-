@@ -3919,6 +3919,46 @@ class AppApiTests(unittest.TestCase):
             self.assertEqual("zf_001", kokoro_speech.headers["x-tts-voice"])
             self.assertIn(b"fake-kokoro:zf_001:\xe4\xbd\xa0\xe5\xa5\xbd", kokoro_speech.content)
 
+    def test_web_tts_route_percent_encodes_non_ascii_voice_header(self) -> None:
+        class UnicodeVoiceProvider(FakeTTSProvider):
+            async def synthesize(self, *, text, options=None):
+                speech = await super().synthesize(text=text, options=options)
+                speech.voice = "罐老师"
+                return speech
+
+        def build_unicode_tts_service(_workspace: Path) -> TTSService:
+            return TTSService({"edge": UnicodeVoiceProvider()}, default_provider="edge")
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            workspace = Path(temp_dir)
+            app = create_app(
+                runtime_options=RuntimeOptions(
+                    workspace=workspace,
+                    no_tools=True,
+                    no_skills=True,
+                    no_memory=True,
+                    no_heartbeat=True,
+                ),
+                channel_config_path=workspace / ".echobot" / "channels.json",
+                context_builder=build_test_context,
+                tts_service_builder=build_unicode_tts_service,
+                asr_service_builder=build_test_asr_service,
+            )
+            with TestClient(app) as client:
+                response = client.post(
+                    "/api/web/tts",
+                    json={
+                        "turn_id": "123e4567-e89b-42d3-a456-426614174000",
+                        "segment_sequence": 0,
+                        "text": "你好",
+                        "provider": "edge",
+                        "voice": "罐老师",
+                    },
+                )
+
+        self.assertEqual(200, response.status_code)
+        self.assertEqual("%E7%BD%90%E8%80%81%E5%B8%88", response.headers["X-TTS-Voice"])
+
     def test_web_tts_endpoint_returns_only_whitelisted_provider_error(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             workspace = Path(temp_dir)

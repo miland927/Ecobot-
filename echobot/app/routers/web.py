@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 from dataclasses import asdict
+from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, Response
@@ -341,7 +342,7 @@ async def synthesize_tts(
         media_type=speech.content_type,
         headers={
             "X-TTS-Provider": speech.provider,
-            "X-TTS-Voice": speech.voice,
+            "X-TTS-Voice": quote(speech.voice, safe=""),
             "X-EchoBot-Turn-ID": request.turn_id,
             "X-EchoBot-Segment-Sequence": str(request.segment_sequence),
         },
