@@ -147,7 +147,7 @@ class GPTSoVITSProviderTests(unittest.IsolatedAsyncioTestCase):
                     )
 
         with patch(
-            "echobot.tts.providers.gpt_sovits.socket.getaddrinfo",
+            "echobot.tts.providers.loopback_transport.socket.getaddrinfo",
             return_value=[
                 (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("127.0.0.1", 9880)),
                 (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("203.0.113.9", 9880)),
@@ -189,7 +189,7 @@ class GPTSoVITSProviderTests(unittest.IsolatedAsyncioTestCase):
             port = fixture.server.server_address[1]
             provider = _provider_for_url(f"http://localhost:{port}/tts")
             with patch(
-                "echobot.tts.providers.gpt_sovits.socket.getaddrinfo",
+                "echobot.tts.providers.loopback_transport.socket.getaddrinfo",
                 return_value=[
                     (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("127.0.0.1", port)),
                 ],

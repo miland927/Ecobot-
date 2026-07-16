@@ -2,12 +2,8 @@ from __future__ import annotations
 
 import asyncio
 import http.client
-import ipaddress
 import json
-import socket
-import ssl
 from dataclasses import dataclass, field
-from urllib.parse import urlsplit
 
 from ..base import (
     SynthesizedSpeech,
@@ -16,6 +12,14 @@ from ..base import (
     TTSSynthesisOptions,
     TTSSynthesisRequestContext,
     VoiceOption,
+)
+from .loopback_transport import (
+    PinnedHTTPConnection,
+    PinnedHTTPSConnection,
+    REDIRECT_STATUSES,
+    ValidatedEndpoint,
+    resolve_loopback_addresses,
+    validate_loopback_endpoint,
 )
 
 _ALLOWED_CONTENT_TYPES = {
@@ -27,7 +31,7 @@ _ALLOWED_CONTENT_TYPES = {
     "audio/ogg": "ogg",
     "audio/flac": "flac",
 }
-_REDIRECT_STATUSES = {301, 302, 303, 307, 308}
+_REDIRECT_STATUSES = REDIRECT_STATUSES
 
 
 @dataclass(frozen=True, slots=True)
@@ -52,49 +56,9 @@ class GPTSoVITSConfig:
     max_response_bytes: int = 32 * 1024 * 1024
 
 
-@dataclass(frozen=True, slots=True)
-class _ValidatedEndpoint:
-    scheme: str
-    hostname: str
-    port: int
-    path: str
-
-
-class _PinnedHTTPConnection(http.client.HTTPConnection):
-    def __init__(self, hostname: str, address: str, port: int, *, timeout: float) -> None:
-        super().__init__(hostname, port, timeout=timeout)
-        self._address = address
-
-    def connect(self) -> None:
-        self.sock = socket.create_connection(
-            (self._address, self.port),
-            self.timeout,
-            self.source_address,
-        )
-
-
-class _PinnedHTTPSConnection(http.client.HTTPSConnection):
-    def __init__(self, hostname: str, address: str, port: int, *, timeout: float) -> None:
-        super().__init__(
-            hostname,
-            port,
-            timeout=timeout,
-            context=ssl.create_default_context(),
-        )
-        self._address = address
-
-    def connect(self) -> None:
-        self.sock = socket.create_connection(
-            (self._address, self.port),
-            self.timeout,
-            self.source_address,
-        )
-        if self._tunnel_host:
-            self._tunnel()
-        self.sock = self._context.wrap_socket(
-            self.sock,
-            server_hostname=self.host,
-        )
+_ValidatedEndpoint = ValidatedEndpoint
+_PinnedHTTPConnection = PinnedHTTPConnection
+_PinnedHTTPSConnection = PinnedHTTPSConnection
 
 
 class GPTSoVITSTTSProvider(TTSProvider):
@@ -248,31 +212,8 @@ class GPTSoVITSTTSProvider(TTSProvider):
 
 
 def _validate_loopback_endpoint(url: str) -> _ValidatedEndpoint:
-    normalized = url.strip()
-    parsed = urlsplit(normalized)
-    if parsed.scheme not in {"http", "https"} or not parsed.hostname:
-        raise ValueError("GPT-SoVITS endpoint must be an HTTP(S) loopback URL")
-    if parsed.username is not None or parsed.password is not None:
-        raise ValueError("GPT-SoVITS endpoint must not contain credentials")
-    if parsed.fragment:
-        raise ValueError("GPT-SoVITS endpoint must not contain a fragment")
-    try:
-        port = parsed.port or (443 if parsed.scheme == "https" else 80)
-    except ValueError:
-        raise ValueError("GPT-SoVITS endpoint has an invalid port") from None
-    _resolve_loopback_addresses(parsed.hostname, port)
-    path = parsed.path or "/"
-    if parsed.query:
-        path = f"{path}?{parsed.query}"
-    return _ValidatedEndpoint(parsed.scheme, parsed.hostname, port, path)
+    return validate_loopback_endpoint(url, provider_label="GPT-SoVITS")
 
 
 def _resolve_loopback_addresses(hostname: str, port: int) -> tuple[str, ...]:
-    try:
-        infos = socket.getaddrinfo(hostname, port, type=socket.SOCK_STREAM)
-    except socket.gaierror:
-        raise ValueError("GPT-SoVITS endpoint could not be resolved") from None
-    addresses = tuple(dict.fromkeys(info[4][0] for info in infos))
-    if not addresses or any(not ipaddress.ip_address(address).is_loopback for address in addresses):
-        raise ValueError("GPT-SoVITS endpoint must resolve only to loopback addresses")
-    return addresses
+    return resolve_loopback_addresses(hostname, port, provider_label="GPT-SoVITS")

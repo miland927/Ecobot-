@@ -18,6 +18,7 @@ from .providers.openai_compatible import (
     DEFAULT_OPENAI_COMPATIBLE_TTS_VOICE,
     OpenAICompatibleTTSProvider,
 )
+from .providers.sovits_front import SoVITSFrontConfig, SoVITSFrontTTSProvider
 from .service import TTSService
 
 DEFAULT_TTS_PROVIDER = "edge"
@@ -34,6 +35,9 @@ def build_default_tts_service(workspace: Path) -> TTSService:
     gpt_sovits_provider = build_default_gpt_sovits_tts_provider(workspace)
     if gpt_sovits_provider is not None:
         providers[gpt_sovits_provider.name] = gpt_sovits_provider
+    sovits_front_provider = build_default_sovits_front_tts_provider()
+    if sovits_front_provider is not None:
+        providers[sovits_front_provider.name] = sovits_front_provider
     return TTSService(
         providers,
         default_provider=_env_text("ECHOBOT_TTS_PROVIDER", DEFAULT_TTS_PROVIDER),
@@ -84,6 +88,33 @@ def build_default_gpt_sovits_tts_provider(workspace: Path) -> GPTSoVITSTTSProvid
             max_response_bytes=max(
                 1024,
                 _env_int("ECHOBOT_TTS_GPT_SOVITS_MAX_RESPONSE_BYTES", 32 * 1024 * 1024),
+            ),
+        )
+    )
+
+
+def build_default_sovits_front_tts_provider() -> SoVITSFrontTTSProvider | None:
+    if not _env_flag("ECHOBOT_TTS_SOVITS_FRONT_ENABLED", False):
+        return None
+    return SoVITSFrontTTSProvider(
+        SoVITSFrontConfig(
+            base_url=_env_text(
+                "ECHOBOT_TTS_SOVITS_FRONT_BASE_URL",
+                "http://127.0.0.1:5001",
+            ),
+            default_voice=_env_text("ECHOBOT_TTS_SOVITS_FRONT_DEFAULT_VOICE", ""),
+            text_language=_env_text("ECHOBOT_TTS_SOVITS_FRONT_TEXT_LANGUAGE", "zh"),
+            timeout_seconds=max(
+                1.0,
+                _env_float("ECHOBOT_TTS_SOVITS_FRONT_TIMEOUT", 120.0),
+            ),
+            max_profiles_bytes=max(
+                1024,
+                _env_int("ECHOBOT_TTS_SOVITS_FRONT_MAX_PROFILES_BYTES", 256 * 1024),
+            ),
+            max_response_bytes=max(
+                1024,
+                _env_int("ECHOBOT_TTS_SOVITS_FRONT_MAX_RESPONSE_BYTES", 32 * 1024 * 1024),
             ),
         )
     )

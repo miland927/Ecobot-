@@ -17,6 +17,7 @@ from echobot.tts import (
     TTSService,
     build_default_kokoro_tts_provider,
     build_default_openai_compatible_tts_provider,
+    build_default_sovits_front_tts_provider,
     build_default_tts_service,
 )
 from echobot.tts.providers.edge import EdgeTTSProvider
@@ -161,6 +162,27 @@ class TTSFactoryTests(unittest.TestCase):
         self.assertEqual("zh-CN-XiaoxiaoNeural", service.default_voice_for("edge"))
         self.assertEqual(DEFAULT_KOKORO_VOICE, service.default_voice_for("kokoro"))
         self.assertEqual("alloy", service.default_voice_for("openai-compatible"))
+
+    def test_build_default_sovits_front_provider_from_env(self) -> None:
+        with patch.dict(
+            os.environ,
+            {
+                "ECHOBOT_TTS_SOVITS_FRONT_ENABLED": "true",
+                "ECHOBOT_TTS_SOVITS_FRONT_BASE_URL": "http://127.0.0.1:5001",
+                "ECHOBOT_TTS_SOVITS_FRONT_DEFAULT_VOICE": "罐老师",
+            },
+            clear=False,
+        ):
+            provider = build_default_sovits_front_tts_provider()
+
+        self.assertIsNotNone(provider)
+        assert provider is not None
+        self.assertEqual("sovits-front", provider.name)
+        self.assertEqual("罐老师", provider.default_voice)
+
+    def test_build_default_sovits_front_provider_is_disabled_by_default(self) -> None:
+        with patch.dict(os.environ, {}, clear=True):
+            self.assertIsNone(build_default_sovits_front_tts_provider())
 
     def test_build_default_kokoro_tts_provider_reads_default_voice_from_env(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
