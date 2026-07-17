@@ -3,9 +3,9 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>EchoBot Live2D</title>
+    <title>EchoBot · 智能工作台</title>
     <link rel="icon" href="/favicon.ico" type="image/svg+xml">
-    <link rel="stylesheet" href="/web/assets/styles/index.css">
+    <link rel="stylesheet" href="/web/assets/styles/index.css?v=dark-console-1">
 </head>
 <body>
     <div class="page-shell">
@@ -405,7 +405,24 @@
                                     multiple
                                     hidden
                                 >
+                                <button
+                                    id="live2d-archive-button"
+                                    class="ghost-button ghost-button-compact"
+                                    type="button"
+                                >
+                                    导入 ZIP
+                                </button>
+                                <input
+                                    id="live2d-archive-input"
+                                    type="file"
+                                    accept=".zip,application/zip"
+                                    hidden
+                                >
                             </div>
+                            <div id="live2d-archive-dropzone" class="live2d-archive-dropzone" tabindex="0">
+                                将单个 Live2D ZIP 拖到这里导入
+                            </div>
+                            <p id="live2d-archive-status" class="live2d-archive-status" aria-live="polite"></p>
                         </div>
                     </details>
                     <details id="stage-background-panel" class="stage-background-panel" open>
@@ -843,11 +860,11 @@
                 </div>
 
                 <form id="chat-form" class="composer">
-                    <label class="composer-label" for="prompt-input">输入消息</label>
+                    <label class="composer-label" for="prompt-input">向 EchoBot 发送指令</label>
                     <textarea
                         id="prompt-input"
                         rows="4"
-                        placeholder="例如：今天帮我安排一下工作重点。"
+                        placeholder="描述目标、设备现象或直接粘贴报错信息…"
                     ></textarea>
                     <div id="composer-files" class="composer-files" hidden></div>
                     <div id="composer-images" class="composer-images" hidden></div>

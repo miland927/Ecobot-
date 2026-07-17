@@ -28,6 +28,7 @@ from ..schemas import (
     WebStageConfigModel,
 )
 from ..services.web_console import Live2DUploadFile
+from ..services.web_console.live2d.constants import MAX_LIVE2D_ARCHIVE_UPLOAD_BYTES
 from ..state import get_app_runtime
 from ...runtime.settings import RuntimeSettingsManager
 from ...tts import TTSSynthesisRequestContext
@@ -234,6 +235,31 @@ async def upload_live2d_directory(
 
         payload = await runtime.web_console_service.save_live2d_directory(
             uploaded_files=uploaded_files,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    return WebLive2DConfigModel(**payload)
+
+
+@router.post("/web/live2d/archive", response_model=WebLive2DConfigModel)
+async def upload_live2d_archive(
+    archive: UploadFile = File(...),
+    runtime=Depends(get_app_runtime),
+) -> WebLive2DConfigModel:
+    try:
+        if not (archive.filename or "").lower().endswith(".zip"):
+            raise ValueError("请选择一个 ZIP 格式的 Live2D 模型压缩包；暂不支持 RAR 或 7z")
+        chunks: list[bytes] = []
+        total_bytes = 0
+        while chunk := await archive.read(1024 * 1024):
+            total_bytes += len(chunk)
+            if total_bytes > MAX_LIVE2D_ARCHIVE_UPLOAD_BYTES:
+                raise ValueError("Live2D ZIP 上传大小超过限制")
+            chunks.append(chunk)
+        payload = await runtime.web_console_service.import_live2d_archive(
+            filename=archive.filename or "",
+            archive_bytes=b"".join(chunks),
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc

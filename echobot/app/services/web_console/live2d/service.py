@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from .annotations import Live2DAnnotationsRepository
+from .archive import import_live2d_archive
 from .catalog import Live2DModelCatalog
 from .constants import (
     DEFAULT_LIP_SYNC_PARAMETER_IDS,
@@ -20,6 +21,7 @@ from .uploads import Live2DUploadManager
 
 class Live2DService:
     def __init__(self, workspace_root: Path, builtin_root: Path) -> None:
+        self._workspace_root = workspace_root
         self._catalog = Live2DModelCatalog(workspace_root, builtin_root)
         self._annotations_repository = Live2DAnnotationsRepository()
         self._metadata = Live2DMetadataService(self._annotations_repository)
@@ -36,6 +38,9 @@ class Live2DService:
         uploaded_files: list[Live2DUploadFile],
     ) -> dict[str, Any]:
         return await asyncio.to_thread(self._save_directory_sync, uploaded_files)
+
+    async def import_archive(self, filename: str, archive_bytes: bytes) -> dict[str, Any]:
+        return await asyncio.to_thread(self._import_archive_sync, filename, archive_bytes)
 
     async def save_annotation(
         self,
@@ -118,6 +123,37 @@ class Live2DService:
             if live2d_config is None:
                 raise ValueError("No Live2D model was found after upload")
             return live2d_config
+        except Exception:
+            shutil.rmtree(target_directory, ignore_errors=True)
+            raise
+
+    def _import_archive_sync(self, filename: str, archive_bytes: bytes) -> dict[str, Any]:
+        target_directory = import_live2d_archive(
+            self._workspace_root,
+            filename,
+            archive_bytes,
+        )
+        try:
+            live2d_config = self._build_config_sync()
+            if live2d_config is None:
+                raise ValueError("No Live2D model was found after ZIP import")
+            imported_option = next(
+                (
+                    option
+                    for option in live2d_config["models"]
+                    if option["source"] == LIVE2D_SOURCE_WORKSPACE
+                    and option["selection_key"].split(":", 1)[-1].split("/", 1)[0]
+                    == target_directory.name
+                ),
+                None,
+            )
+            if imported_option is None:
+                raise ValueError("Imported Live2D model was not found after ZIP import")
+            return {
+                "available": True,
+                **imported_option,
+                "models": live2d_config["models"],
+            }
         except Exception:
             shutil.rmtree(target_directory, ignore_errors=True)
             raise

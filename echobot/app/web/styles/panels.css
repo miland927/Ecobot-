@@ -489,6 +489,39 @@
     margin-top: 14px;
 }
 
+.live2d-archive-dropzone {
+    margin-top: 12px;
+    padding: 16px;
+    border: 1px dashed rgba(143, 52, 25, 0.38);
+    border-radius: 14px;
+    color: var(--muted);
+    text-align: center;
+    background: rgba(255, 251, 246, 0.66);
+    transition: border-color 160ms ease, background 160ms ease, color 160ms ease;
+}
+
+.live2d-archive-dropzone.is-dragging {
+    border-color: var(--accent);
+    color: var(--accent);
+    background: rgba(202, 92, 54, 0.12);
+}
+
+.live2d-archive-dropzone.is-disabled {
+    opacity: 0.55;
+    pointer-events: none;
+}
+
+.live2d-archive-status {
+    min-height: 1.4em;
+    margin: 8px 0 0;
+    color: var(--muted);
+    font-size: 0.86rem;
+}
+
+.live2d-archive-status.is-error {
+    color: #a42e20;
+}
+
 .stage-background-transform-panel {
     margin-top: 14px;
     padding: 16px;

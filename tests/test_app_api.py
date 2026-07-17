@@ -3189,6 +3189,30 @@ class AppApiTests(unittest.TestCase):
                     any(item["label"] == "sunset" for item in config.json()["stage"]["backgrounds"])
                 )
 
+    def test_web_console_live2d_archive_rejects_rar_before_reading_body(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            workspace = Path(temp_dir)
+            app = create_app(
+                runtime_options=RuntimeOptions(
+                    workspace=workspace,
+                    no_tools=True,
+                    no_skills=True,
+                    no_memory=True,
+                    no_heartbeat=True,
+                ),
+                channel_config_path=workspace / ".echobot" / "channels.json",
+                context_builder=build_test_context,
+                tts_service_builder=build_test_tts_service,
+                asr_service_builder=build_test_asr_service,
+            )
+            with TestClient(app) as client:
+                response = client.post(
+                    "/api/web/live2d/archive",
+                    files={"archive": ("model.rar", b"unsupported", "application/vnd.rar")},
+                )
+            self.assertEqual(400, response.status_code)
+            self.assertIn("暂不支持 RAR 或 7z", response.json()["detail"])
+
     def test_web_console_live2d_folder_upload_and_asset_routes_work(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             workspace = Path(temp_dir)

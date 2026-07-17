@@ -135,6 +135,14 @@ class WebConsoleService:
     ) -> dict[str, Any]:
         return await self._live2d_service.save_directory(uploaded_files)
 
+    async def import_live2d_archive(
+        self,
+        *,
+        filename: str,
+        archive_bytes: bytes,
+    ) -> dict[str, Any]:
+        return await self._live2d_service.import_archive(filename, archive_bytes)
+
     async def save_live2d_annotation(
         self,
         *,

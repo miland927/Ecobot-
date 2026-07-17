@@ -75,6 +75,12 @@ export function wireAppEvents(features) {
     bindOptionalAsyncChange(DOM.modelSelect, () => live2d.handleLive2DModelChange(DOM.modelSelect.value));
     bindOptionalClick(DOM.live2dUploadButton, () => DOM.live2dUploadInput?.click());
     bindOptionalInputChange(DOM.live2dUploadInput, live2d.handleLive2DDirectoryUpload);
+    bindOptionalClick(DOM.live2dArchiveButton, () => DOM.live2dArchiveInput?.click());
+    bindOptionalInputChange(DOM.live2dArchiveInput, live2d.handleLive2DArchiveInput);
+    bindOptionalEventHandler(DOM.live2dArchiveDropzone, "dragenter", live2d.handleLive2DArchiveDragEnter);
+    bindOptionalEventHandler(DOM.live2dArchiveDropzone, "dragover", live2d.handleLive2DArchiveDragOver);
+    bindOptionalEventHandler(DOM.live2dArchiveDropzone, "dragleave", live2d.handleLive2DArchiveDragLeave);
+    bindOptionalEventHandler(DOM.live2dArchiveDropzone, "drop", live2d.handleLive2DArchiveDrop);
     bindOptionalToggle(DOM.live2dPanel, layout.handleLive2DPanelToggle);
     bindOptionalToggle(DOM.runtimePanel, layout.handleRuntimePanelToggle);
     bindOptionalClick(DOM.live2dDrawerToggle, () => {

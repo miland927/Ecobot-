@@ -1,5 +1,6 @@
 import { DOM } from "../../core/dom.js";
 import { appState, live2dState } from "../../core/store.js";
+import { validateLive2DArchiveFiles } from "./archive-input.js";
 import {
     readBoolean,
     readString,
@@ -147,6 +148,16 @@ export function createLive2DConfigController(deps) {
         if (DOM.live2dUploadInput) {
             DOM.live2dUploadInput.disabled = isBusy;
         }
+        if (DOM.live2dArchiveButton) {
+            DOM.live2dArchiveButton.disabled = isBusy;
+        }
+        if (DOM.live2dArchiveInput) {
+            DOM.live2dArchiveInput.disabled = isBusy;
+        }
+        if (DOM.live2dArchiveDropzone) {
+            DOM.live2dArchiveDropzone.classList.toggle("is-disabled", isBusy);
+            DOM.live2dArchiveDropzone.setAttribute("aria-disabled", String(isBusy));
+        }
     }
 
     function findLive2DModelOption(modelOptions, selectionKey) {
@@ -234,6 +245,113 @@ export function createLive2DConfigController(deps) {
         } finally {
             updateLive2DUploadControls();
         }
+    }
+
+    function setArchiveStatus(message, isError = false) {
+        if (!DOM.live2dArchiveStatus) {
+            return;
+        }
+        DOM.live2dArchiveStatus.textContent = message;
+        DOM.live2dArchiveStatus.classList.toggle("is-error", isError);
+    }
+
+    async function importLive2DArchiveFiles(files) {
+        if (!appState.config) {
+            return;
+        }
+        const validation = validateLive2DArchiveFiles(files);
+        if (validation.error) {
+            setArchiveStatus(validation.error, true);
+            return;
+        }
+
+        const previousLive2DConfig = appState.config.live2d;
+        const previousModelOptions = resolveLive2DModelOptions(previousLive2DConfig);
+        const previousKeys = new Set(previousModelOptions.map((item) => item.selection_key));
+        updateLive2DUploadControls({ isUploading: true });
+        setArchiveStatus("正在导入模型…");
+
+        try {
+            const formData = new FormData();
+            formData.append("archive", validation.file, validation.file.name);
+            const response = await fetch("/api/web/live2d/archive", {
+                method: "POST",
+                body: formData,
+            });
+            if (!response.ok) {
+                throw await responseToError(response);
+            }
+            const payload = await response.json();
+            const nextModelOptions = resolveLive2DModelOptions(payload);
+            const uploadedOption = nextModelOptions.find(
+                (item) => !previousKeys.has(item.selection_key),
+            );
+            if (!uploadedOption) {
+                throw new Error("导入完成后没有发现新的 Live2D 模型。");
+            }
+            const nextLive2DConfig = buildCurrentLive2DConfig(uploadedOption, nextModelOptions);
+            appState.config.live2d = nextLive2DConfig;
+            const loadPromise = loadLive2DModel(nextLive2DConfig);
+            renderLive2DModelOptions(nextModelOptions, nextLive2DConfig.selection_key);
+            updateLive2DUploadControls({ isUploading: true, isLoading: true });
+            renderLive2DControls(nextLive2DConfig);
+            const didLoadModel = await loadPromise;
+            renderLive2DControls(appState.config.live2d);
+            if (!didLoadModel || appState.config.live2d.selection_key !== nextLive2DConfig.selection_key) {
+                return;
+            }
+            persistLive2DSelectionKey(nextLive2DConfig.selection_key);
+            setArchiveStatus(`已导入并切换到：${buildLive2DModelLabel(uploadedOption)}`);
+        } catch (error) {
+            console.error(error);
+            appState.config.live2d = previousLive2DConfig;
+            renderLive2DModelOptions(previousModelOptions, previousLive2DConfig.selection_key);
+            renderLive2DControls(previousLive2DConfig);
+            persistLive2DSelectionKey(previousLive2DConfig.selection_key);
+            setArchiveStatus(error.message || "Live2D ZIP 导入失败", true);
+        } finally {
+            updateLive2DUploadControls();
+        }
+    }
+
+    async function handleLive2DArchiveInput() {
+        const files = DOM.live2dArchiveInput?.files;
+        if (DOM.live2dArchiveInput) {
+            DOM.live2dArchiveInput.value = "";
+        }
+        await importLive2DArchiveFiles(files);
+    }
+
+    function handleLive2DArchiveDragEnter(event) {
+        event.preventDefault();
+        event.stopPropagation();
+        DOM.live2dArchiveDropzone?.classList.add("is-dragging");
+    }
+
+    function handleLive2DArchiveDragOver(event) {
+        event.preventDefault();
+        event.stopPropagation();
+        if (event.dataTransfer) {
+            event.dataTransfer.dropEffect = "copy";
+        }
+        DOM.live2dArchiveDropzone?.classList.add("is-dragging");
+    }
+
+    function handleLive2DArchiveDragLeave(event) {
+        event.stopPropagation();
+        if (!DOM.live2dArchiveDropzone?.contains(event.relatedTarget)) {
+            DOM.live2dArchiveDropzone?.classList.remove("is-dragging");
+        }
+    }
+
+    async function handleLive2DArchiveDrop(event) {
+        event.preventDefault();
+        event.stopPropagation();
+        DOM.live2dArchiveDropzone?.classList.remove("is-dragging");
+        if (DOM.live2dArchiveInput?.disabled) {
+            return;
+        }
+        await importLive2DArchiveFiles(event.dataTransfer?.files);
     }
 
     async function handleLive2DModelChange(selectionKey) {
@@ -352,6 +470,11 @@ export function createLive2DConfigController(deps) {
 
     return {
         applyConfigToUI,
+        handleLive2DArchiveDragEnter,
+        handleLive2DArchiveDragLeave,
+        handleLive2DArchiveDragOver,
+        handleLive2DArchiveDrop,
+        handleLive2DArchiveInput,
         handleLive2DDirectoryUpload,
         handleLive2DModelChange,
         handleHotkeysToggle,

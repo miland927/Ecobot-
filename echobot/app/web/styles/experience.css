@@ -1,0 +1,396 @@
+/* EchoBot's industrial signal-console visual layer. */
+:root {
+    --bg: #090d10;
+    --bg-deep: #050708;
+    --panel: rgba(17, 23, 27, 0.96);
+    --panel-strong: #182126;
+    --line: rgba(181, 205, 215, 0.14);
+    --text: #e9f0f2;
+    --muted: #91a2aa;
+    --accent: #f0b429;
+    --accent-strong: #ffd166;
+    --signal: #39c6a4;
+    --engineering-blue: #4c9fc5;
+    --shadow: 0 20px 55px rgba(0, 0, 0, 0.42);
+    --shadow-soft: 0 10px 30px rgba(0, 0, 0, 0.28);
+    --radius-xl: 18px;
+    --radius-lg: 14px;
+    --radius-md: 10px;
+}
+
+html,
+body {
+    font-family: "Bahnschrift", "DIN Alternate", "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    color-scheme: dark;
+    background-color: var(--bg);
+    background-image:
+        linear-gradient(rgba(76, 159, 197, 0.055) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(76, 159, 197, 0.055) 1px, transparent 1px),
+        radial-gradient(circle at 14% 4%, rgba(76, 159, 197, 0.11), transparent 30%);
+    background-size: 28px 28px, 28px 28px, auto;
+}
+
+::selection {
+    color: #12191d;
+    background: rgba(230, 167, 0, 0.32);
+}
+
+.page-shell {
+    gap: 8px;
+    padding: 16px;
+}
+
+.stage-panel,
+.chat-panel {
+    border-color: rgba(181, 205, 215, 0.14);
+    background: var(--panel);
+    backdrop-filter: blur(14px) saturate(0.9);
+}
+
+.stage-panel::before,
+.chat-panel::before {
+    position: absolute;
+    top: 20px;
+    bottom: 20px;
+    left: 0;
+    z-index: 5;
+    width: 3px;
+    border-radius: 0 3px 3px 0;
+    background: linear-gradient(180deg, var(--signal), var(--engineering-blue) 55%, var(--accent));
+    content: "";
+    pointer-events: none;
+}
+
+.chat-panel {
+    position: relative;
+}
+
+.stage-header {
+    min-height: 68px;
+    border-bottom: 1px solid var(--line);
+    background: rgba(23, 31, 36, 0.82);
+}
+
+.eyebrow,
+.section-title {
+    color: #b9cbd2;
+    font-family: "Arial Narrow", "Bahnschrift SemiCondensed", "Segoe UI", sans-serif;
+    font-weight: 800;
+    letter-spacing: 0.14em;
+}
+
+.status-badge {
+    gap: 7px;
+    border: 1px solid currentColor;
+    border-radius: 7px;
+    background: rgba(255, 255, 255, 0.04);
+    font-size: 0.76rem;
+    letter-spacing: 0.04em;
+}
+
+.status-badge::before {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: currentColor;
+    box-shadow: 0 0 0 3px color-mix(in srgb, currentColor 14%, transparent);
+    content: "";
+}
+
+.status-ready { color: #57d9b8; }
+.status-busy { color: #f0b429; }
+.status-error { color: #ff7b72; }
+
+.primary-button,
+.ghost-button {
+    min-height: 40px;
+    border-radius: 9px;
+    transition: border-color 150ms ease, background 150ms ease, box-shadow 150ms ease, transform 150ms ease;
+}
+
+.primary-button {
+    color: #171d20;
+    background: var(--accent);
+    box-shadow: 0 5px 14px rgba(156, 111, 0, 0.18);
+}
+
+.primary-button:hover:not(:disabled) {
+    background: #f0b000;
+    box-shadow: 0 7px 18px rgba(156, 111, 0, 0.24);
+}
+
+.ghost-button {
+    border-color: rgba(32, 46, 54, 0.19);
+    background: rgba(255, 255, 255, 0.045);
+    color: var(--text);
+}
+
+.ghost-button:hover:not(:disabled) {
+    border-color: rgba(40, 111, 145, 0.48);
+    background: rgba(255, 255, 255, 0.09);
+}
+
+button:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible,
+summary:focus-visible {
+    outline: 3px solid rgba(40, 111, 145, 0.28);
+    outline-offset: 2px;
+}
+
+.composer {
+    position: relative;
+    margin: 0 16px 16px;
+    border-color: rgba(32, 46, 54, 0.2);
+    border-radius: 14px;
+    background: #151d21;
+    box-shadow: 0 8px 24px rgba(23, 36, 43, 0.09);
+}
+
+.composer::before {
+    position: absolute;
+    top: 16px;
+    bottom: 16px;
+    left: -1px;
+    width: 3px;
+    border-radius: 0 3px 3px 0;
+    background: var(--accent);
+    content: "";
+}
+
+.composer-label {
+    color: #b8c8ce;
+    font-size: 0.78rem;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+}
+
+.composer textarea {
+    border-color: transparent;
+    border-radius: 9px;
+    color: var(--text);
+    background: #0d1316;
+    line-height: 1.65;
+}
+
+.composer textarea:hover {
+    background: #10181c;
+}
+
+.messages-header {
+    min-height: 36px;
+    padding-bottom: 10px;
+    border-bottom: 1px solid var(--line);
+}
+
+/* Complete dark treatment for every functional surface. */
+.chat-main,
+.conversation-panel,
+.messages-section,
+.settings-panel,
+.settings-panel-body,
+.cron-panel,
+.heartbeat-panel {
+    background: transparent;
+}
+
+.conversation-panel {
+    border-color: var(--line);
+    border-radius: 14px;
+    box-shadow: var(--shadow-soft);
+}
+
+.panel-section,
+.settings-summary,
+.cron-summary,
+.heartbeat-summary {
+    border-color: var(--line);
+    color: var(--text);
+    background: rgba(255, 255, 255, 0.018);
+}
+
+.field input,
+.field select,
+.field textarea,
+.role-preview,
+.session-card,
+.composer-file-chip {
+    border-color: var(--line);
+    color: var(--text);
+    background: #11191d;
+}
+
+.field input:focus,
+.field select:focus,
+.field textarea:focus,
+.composer textarea:focus {
+    border-color: var(--engineering-blue);
+    box-shadow: 0 0 0 3px rgba(76, 159, 197, 0.18);
+}
+
+.message-user {
+    color: #111719;
+    background: #e7ad28;
+    border-radius: 14px 14px 4px 14px;
+    box-shadow: 0 7px 18px rgba(0, 0, 0, 0.2);
+}
+
+.message-assistant {
+    color: var(--text);
+    border-color: var(--line);
+    border-radius: 14px 14px 14px 4px;
+    background: #182126;
+    box-shadow: 0 7px 18px rgba(0, 0, 0, 0.18);
+}
+
+.message-system {
+    color: var(--muted);
+}
+
+.message-text-markdown code {
+    color: #dce8ec;
+    background: rgba(76, 159, 197, 0.12);
+}
+
+.message-text-markdown .message-code-block {
+    color: #dbe8ec;
+    border: 1px solid rgba(76, 159, 197, 0.19);
+    background: #090e11;
+}
+
+.message-text-markdown .message-markdown-table-wrap,
+.message-text-markdown .message-math-block {
+    border-color: var(--line);
+    background: #11191d;
+}
+
+.message-text-markdown .message-markdown-table th {
+    background: rgba(76, 159, 197, 0.1);
+}
+
+.message-text-markdown a {
+    color: #78c8ec;
+}
+
+.session-sidebar,
+.role-sidebar,
+.live2d-drawer {
+    border-color: var(--line);
+    color: var(--text);
+    background: #11191d;
+    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.5);
+}
+
+.session-sidebar-backdrop,
+.role-sidebar-backdrop,
+.live2d-drawer-backdrop {
+    background: rgba(0, 0, 0, 0.56);
+}
+
+.live2d-stage {
+    border-color: var(--line);
+    background:
+        radial-gradient(circle at 50% 90%, rgba(76, 159, 197, 0.16), transparent 37%),
+        linear-gradient(180deg, #12191d, #080c0e);
+}
+
+.stage-hint,
+.stage-message {
+    color: #c4d2d7;
+    background: rgba(8, 12, 14, 0.68);
+}
+
+input::placeholder,
+textarea::placeholder {
+    color: #66777f;
+}
+
+button:active:not(:disabled) {
+    transform: scale(0.97);
+    transition-duration: 120ms;
+}
+
+@media (hover: hover) and (pointer: fine) {
+    .primary-button:hover:not(:disabled),
+    .ghost-button:hover:not(:disabled) {
+        transform: translateY(-1px);
+    }
+}
+
+.message-status {
+    margin-left: auto;
+}
+
+.page-resizer::before {
+    background: rgba(40, 111, 145, 0.18);
+}
+
+.page-resizer:hover::before,
+.page-resizer:focus-visible::before,
+.page-shell.is-resizing .page-resizer::before {
+    background: var(--engineering-blue);
+    box-shadow: 0 0 0 4px rgba(40, 111, 145, 0.12);
+}
+
+@media (max-width: 1120px) {
+    .page-shell {
+        grid-template-columns: 1fr;
+    }
+
+    .chat-panel {
+        order: -1;
+        min-height: min(760px, calc(100dvh - 32px));
+    }
+
+    .stage-panel {
+        min-height: 460px;
+    }
+}
+
+@media (max-width: 640px) {
+    .page-shell {
+        padding: 8px;
+        gap: 10px;
+    }
+
+    .stage-panel,
+    .chat-panel {
+        border-radius: 14px;
+    }
+
+    .chat-panel {
+        min-height: calc(100dvh - 16px);
+    }
+
+    .stage-panel {
+        min-height: 380px;
+    }
+
+    .composer {
+        margin: 0 8px 8px;
+    }
+
+    .composer-actions > .muted-text {
+        display: none;
+    }
+
+    .composer-action-buttons {
+        width: 100%;
+    }
+
+    #send-button {
+        flex: 1;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+        scroll-behavior: auto !important;
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.01ms !important;
+    }
+}
